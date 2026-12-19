@@ -11,7 +11,7 @@ const alternativas = (codes) => `(?:${codes.map(escRegex).join('|')})`;
 /**
  * Patrón para buscar en el AD los equipos que comparten contador con el que se
  * está generando. El piso va como comodín porque el número no depende del piso
- * (PC/NB: edificio+sector+tipo; TT/LL: global por tipo).
+ * (PC/NB: edificio+sector, compartido entre ambos tipos; TT/LL: global por tipo).
  * Devuelve null si el tipo no se valida contra el AD o faltan datos.
  *   partes: para el filtro LDAP (cn=partes[0]*partes[1]*...)
  *   regex:  para quedarse solo con los que respetan el formato y extraer el número
@@ -27,10 +27,11 @@ function patronAD({ tipo, edificio, sector, pisos, edificios }) {
     };
   }
 
+  // PC/NB: el hostname no lleva el tipo, así que ambos comparten contador
   if (!edificio || !sector) return null;
   return {
-    partes: [edificio, `${sector}${tipo}`],
-    regex: new RegExp(`^${escRegex(edificio)}${alternativas(pisos)}${escRegex(sector)}${escRegex(tipo)}(\\d+)$`, 'i'),
+    partes: [edificio, sector],
+    regex: new RegExp(`^${escRegex(edificio)}${alternativas(pisos)}${escRegex(sector)}(\\d+)$`, 'i'),
   };
 }
 

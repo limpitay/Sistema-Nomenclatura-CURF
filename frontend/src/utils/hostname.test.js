@@ -7,9 +7,11 @@ describe('buildHostname', () => {
       .toEqual({ hostname: '', display: '' });
   });
 
-  test('arma Edificio-Piso-Sector-Tipo-Num para computadoras (PC/NB)', () => {
+  test('arma Edificio-Piso-Sector-Num (sin Tipo) para computadoras (PC/NB)', () => {
     expect(buildHostname({ edifCode: 'JR', tipoCode: 'PC', pisoCode: 'P1', sectorCode: 'ADM', nextNum: '4', esConsultorio: false }))
-      .toEqual({ display: 'JR-P1-ADM-PC-04', hostname: 'JRP1ADMPC04' });
+      .toEqual({ display: 'JR-P1-ADM-04', hostname: 'JRP1ADM04' });
+    expect(buildHostname({ edifCode: 'JR', tipoCode: 'NB', pisoCode: 'P2', sectorCode: 'AUD', nextNum: '1', esConsultorio: false }))
+      .toEqual({ display: 'JR-P2-AUD-01', hostname: 'JRP2AUD01' });
   });
 
   test('arma Tipo-Piso-Edificio-Num para especiales (TT/LL/CAM/FID)', () => {

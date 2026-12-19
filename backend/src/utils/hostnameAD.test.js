@@ -8,10 +8,11 @@ describe('patronAD', () => {
     expect(patronAD({ tipo: 'FID', pisos: PISOS_JR, edificios: ['JR'] })).toBeNull();
   });
 
-  test('PC: edificio + cualquier piso + sector + tipo', () => {
+  test('PC/NB: edificio + cualquier piso + sector (sin tipo, mismo patrón para ambos)', () => {
     const p = patronAD({ tipo: 'PC', edificio: 'JR', sector: 'ADM', pisos: PISOS_JR });
-    expect(p.partes).toEqual(['JR', 'ADMPC']);
-    const nombres = ['JRP1ADMPC03', 'JRPBADMPC01', 'jrp2admpc12', 'JRP1ADMNB05', 'JRP1ADMPC03-OLD', 'ONP1ADMPC07'];
+    expect(p.partes).toEqual(['JR', 'ADM']);
+    expect(patronAD({ tipo: 'NB', edificio: 'JR', sector: 'ADM', pisos: PISOS_JR }).partes).toEqual(['JR', 'ADM']);
+    const nombres = ['JRP1ADM03', 'JRPBADM01', 'jrp2adm12', 'JRP1ADMPC05', 'JRP1ADM03-OLD', 'ONP1ADM07', 'JRP1ADMIN04'];
     expect(numerosDesdeNombres(nombres, p.regex)).toEqual([3, 1, 12]);
   });
 

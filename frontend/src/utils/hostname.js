@@ -44,9 +44,10 @@ export function buildHostname({ edifCode, tipoCode, pisoCode, sectorCode, nextNu
       hostname: `${tipoCode}${pisoCode}${edifCode}${num}`,
     };
   }
-  // Computadoras estándar (PC, NB) -> Edificio-Piso-Sector-Tipo-Número
+  // Computadoras estándar (PC, NB) -> Edificio-Piso-Sector-Número (sin Tipo: PC y NB
+  // comparten el mismo contador por edificio + sector, ver /next en el backend)
   return {
-    display: `${edifCode}-${pisoCode}-${sectorCode}-${tipoCode}-${num}`,
-    hostname: `${edifCode}${pisoCode}${sectorCode}${tipoCode}${num}`,
+    display: `${edifCode}-${pisoCode}-${sectorCode}-${num}`,
+    hostname: `${edifCode}${pisoCode}${sectorCode}${num}`,
   };
 }

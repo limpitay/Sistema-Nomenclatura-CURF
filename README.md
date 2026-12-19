@@ -98,8 +98,8 @@ Sistema-Nomenclatura-CURF/
 
 | Tipo | Formato | Ejemplo | Numeración |
 |---|---|---|---|
-| **PC** / **NB** | Edificio + Piso + Sector + Tipo + Nº | `JRP1ADMPC04` (`JR-P1-ADM-PC-04`) | Por edificio + sector + tipo (el piso no cuenta) |
-| Consultorios (sector **CON**) | Edificio + Piso + Sector + Nº | `JRP1CON03` (`JR-P1-CON-03`) | Igual que PC/NB, sin el tipo en el nombre |
+| **PC** / **NB** | Edificio + Piso + Sector + Nº | `JRP1ADM04` (`JR-P1-ADM-04`) | Por edificio + sector, compartido entre PC y NB (el piso no cuenta) |
+| Consultorios (sector **CON**) | Edificio + Piso + Sector + Nº | `JRP1CON03` (`JR-P1-CON-03`) | Nº escrito a mano |
 | **TT** (Tótem) / **LL** (Llamador) | Tipo + Piso + Edificio + Nº | `TTP1JR07` (`TT-P1-JR-07`) | Correlativo global por tipo |
 | **CAM** (Cámara IP) | CAM + Edificio + Piso + Nº | `CAMJRP331` (`CAM-JR-P3-31`) | La decide HikCentral (ver Cámaras más abajo) |
 | ~~**FID**~~ (Face ID) | — | — | Deshabilitado (`TIPOS_DESHABILITADOS`) |

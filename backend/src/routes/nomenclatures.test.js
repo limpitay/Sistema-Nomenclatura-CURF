@@ -26,7 +26,7 @@ app.use(express.json());
 app.use('/api/nomenclatures', router);
 
 // ── Base simulada ───────────────────────────────────────────
-const TIPOS = { 1: 'PC', 3: 'CAM', 4: 'TT', 6: 'FID' };
+const TIPOS = { 1: 'PC', 2: 'NB', 3: 'CAM', 4: 'TT', 6: 'FID' };
 const EDIFICIOS = { 1: 'JR', 2: 'ON', 6: 'LI' };
 const SECTORES = { 5: 'AUD' };
 const PISOS = [
@@ -52,7 +52,7 @@ db.query.mockImplementation(async (sql, params = []) => {
     return filas(Object.entries(TIPOS).filter(([, code]) => !params[0].includes(code)).map(([id, code]) => ({ id: Number(id), code })));
   if (/FROM device_types WHERE id/.test(sql))
     return filas(TIPOS[params[0]] ? [{ code: TIPOS[params[0]] }] : []);
-  if (/SELECT sequential_number FROM nomenclatures/.test(sql))
+  if (/SELECT (n\.)?sequential_number FROM nomenclatures/.test(sql))
     return filas(usadosEnBase.map(n => ({ sequential_number: n })));
   if (/FROM buildings WHERE id/.test(sql))
     return filas(EDIFICIOS[params[0]] ? [{ code: EDIFICIOS[params[0]] }] : []);
@@ -103,21 +103,34 @@ describe('GET /next — número sugerido', () => {
   test('PC: saltea los números usados en la base y en el AD (cualquier piso)', async () => {
     usadosEnBase = [1, 2];
     nombresEquiposAD.mockResolvedValue([
-      'JRPBAUDPC01', 'JRP1AUDPC03', 'JRP1AUDPC04', // cuentan: mismo edificio+sector+tipo
-      'JRP1AUDNB09',                              // otro tipo: no cuenta
-      'JRP1AUDPC07-OLD',                          // no respeta el formato: no cuenta
+      'JRPBAUD01', 'JRP1AUD03', 'JRP1AUD04', // cuentan: mismo edificio+sector
+      'JRP1AUDPC09',                         // formato viejo (con tipo): no cuenta
+      'JRP1AUD07-OLD',                       // no respeta el formato: no cuenta
     ]);
 
     const res = await next({ tipo: 1, edificio: 1, sector: 5 });
 
     expect(res.status).toBe(200);
     expect(res.body).toEqual({ next: '05', ad_verificado: true });
-    expect(nombresEquiposAD).toHaveBeenCalledWith(['JR', 'AUDPC']);
+    expect(nombresEquiposAD).toHaveBeenCalledWith(['JR', 'AUD']);
+  });
+
+  test('PC y NB comparten contador (el hostname no lleva el tipo)', async () => {
+    usadosEnBase = [1, 2];
+
+    const pc = await next({ tipo: 1, edificio: 1, sector: 5 });
+    const nb = await next({ tipo: 2, edificio: 1, sector: 5 });
+
+    expect(pc.body.next).toBe('03');
+    expect(nb.body.next).toBe('03');
+    // la consulta a la base mira PC y NB juntos, no un solo tipo
+    const consulta = db.query.mock.calls.find(([sql]) => /dt\.code = ANY/.test(sql));
+    expect(consulta[1]).toEqual([['PC', 'NB'], '1', '5']);
   });
 
   test('PC: rellena huecos considerando base + AD', async () => {
     usadosEnBase = [1];
-    nombresEquiposAD.mockResolvedValue(['JRPBAUDPC03']);
+    nombresEquiposAD.mockResolvedValue(['JRPBAUD03']);
 
     const res = await next({ tipo: 1, edificio: 1, sector: 5 });
 
@@ -182,36 +195,36 @@ describe('GET /next — número sugerido', () => {
 // ═══════════════════════════════════════════════════════════
 describe('POST /lock — reservar', () => {
   test('libre en base y AD: reserva sin aviso', async () => {
-    const res = await lock({ hostname: 'JRPBAUDPC05', tipo: 1 });
+    const res = await lock({ hostname: 'JRPBAUD05', tipo: 1 });
 
     expect(res.status).toBe(200);
-    expect(res.body).toMatchObject({ ok: true, hostname: 'JRPBAUDPC05', aviso_ad: null });
-    expect(equipoEnAD).toHaveBeenCalledWith('JRPBAUDPC05');
+    expect(res.body).toMatchObject({ ok: true, hostname: 'JRPBAUD05', aviso_ad: null });
+    expect(equipoEnAD).toHaveBeenCalledWith('JRPBAUD05');
     expect(redis.set).toHaveBeenCalled();
   });
 
   test('existe en el AD: rechaza con la ubicación y el último login, y no reserva', async () => {
     equipoEnAD.mockResolvedValue({
-      nombre: 'JRPBAUDPC01', ubicacion: 'curf.net/CURF/Equipos/PC',
+      nombre: 'JRPBAUD01', ubicacion: 'curf.net/CURF/Equipos/PC',
       habilitado: true, ultimo_login: '2026-10-14T15:00:00.000Z',
     });
 
-    const res = await lock({ hostname: 'JRPBAUDPC01', tipo: 1 });
+    const res = await lock({ hostname: 'JRPBAUD01', tipo: 1 });
 
     expect(res.status).toBe(409);
-    expect(res.body.error).toBe('JRPBAUDPC01 ya existe en el AD (curf.net/CURF/Equipos/PC · último login 14/10/2026)');
+    expect(res.body.error).toBe('JRPBAUD01 ya existe en el AD (curf.net/CURF/Equipos/PC · último login 14/10/2026)');
     expect(redis.set).not.toHaveBeenCalled();
   });
 
   test('existe deshabilitado en el AD: cuenta como ocupado y lo aclara', async () => {
     equipoEnAD.mockResolvedValue({
-      nombre: 'JRPBAUDPC02', ubicacion: 'curf.net/Computers', habilitado: false, ultimo_login: null,
+      nombre: 'JRPBAUD02', ubicacion: 'curf.net/Computers', habilitado: false, ultimo_login: null,
     });
 
-    const res = await lock({ hostname: 'JRPBAUDPC02', tipo: 1 });
+    const res = await lock({ hostname: 'JRPBAUD02', tipo: 1 });
 
     expect(res.status).toBe(409);
-    expect(res.body.error).toBe('JRPBAUDPC02 ya existe en el AD (curf.net/Computers · deshabilitado)');
+    expect(res.body.error).toBe('JRPBAUD02 ya existe en el AD (curf.net/Computers · deshabilitado)');
     expect(redis.set).not.toHaveBeenCalled();
   });
 
@@ -262,15 +275,15 @@ describe('POST /lock — reservar', () => {
   });
 
   test('sin tipo: valida contra el AD igual', async () => {
-    await lock({ hostname: 'JRPBAUDPC05' });
+    await lock({ hostname: 'JRPBAUD05' });
 
-    expect(equipoEnAD).toHaveBeenCalledWith('JRPBAUDPC05');
+    expect(equipoEnAD).toHaveBeenCalledWith('JRPBAUD05');
   });
 
   test('DC caído: reserva igual, con aviso', async () => {
     equipoEnAD.mockRejectedValue(new Error('connect ETIMEDOUT'));
 
-    const res = await lock({ hostname: 'JRPBAUDPC05', tipo: 1 });
+    const res = await lock({ hostname: 'JRPBAUD05', tipo: 1 });
 
     expect(res.status).toBe(200);
     expect(res.body.aviso_ad).toMatch(/No se pudo verificar en el AD/);
@@ -282,16 +295,16 @@ describe('POST /lock — reservar', () => {
     err.status = 503;
     equipoEnAD.mockRejectedValue(err);
 
-    const res = await lock({ hostname: 'JRPBAUDPC05', tipo: 1 });
+    const res = await lock({ hostname: 'JRPBAUD05', tipo: 1 });
 
     expect(res.status).toBe(200);
     expect(res.body.aviso_ad).toBe(`No se verificó en el AD: ${err.message}`);
   });
 
   test('ya existe en la base: rechaza sin consultar el AD', async () => {
-    hostnamesEnBase = ['JRPBAUDPC01'];
+    hostnamesEnBase = ['JRPBAUD01'];
 
-    const res = await lock({ hostname: 'JRPBAUDPC01', tipo: 1 });
+    const res = await lock({ hostname: 'JRPBAUD01', tipo: 1 });
 
     expect(res.status).toBe(409);
     expect(res.body.error).toMatch(/base de datos/);
@@ -299,7 +312,7 @@ describe('POST /lock — reservar', () => {
   });
 
   test('más de 15 caracteres: rechaza (límite de Windows)', async () => {
-    const res = await lock({ hostname: 'JRP1ADMINISPC0001', tipo: 1 });
+    const res = await lock({ hostname: 'JRP1ADMINISTRACION01', tipo: 1 });
 
     expect(res.status).toBe(400);
     expect(res.body.error).toMatch(/hasta 15/);
@@ -311,7 +324,7 @@ describe('POST /lock — reservar', () => {
     redis.get.mockResolvedValue(JSON.stringify({ nombre: 'Otro Técnico', userId: 2 }));
     redis.ttl.mockResolvedValue(120);
 
-    const res = await lock({ hostname: 'JRPBAUDPC05', tipo: 1 });
+    const res = await lock({ hostname: 'JRPBAUD05', tipo: 1 });
 
     expect(res.status).toBe(409);
     expect(res.body).toMatchObject({ locked_by: 'Otro Técnico', expires_in: 120 });
@@ -353,7 +366,7 @@ describe('POST / — registrar cámara', () => {
   });
 
   test('una PC no pasa por HikCentral', async () => {
-    const res = await guardar({ hostname: 'JRPBAUDPC05', tipo: 1, edificio: 1, floor_id: 1, sector: 5, sequential_number: 5 });
+    const res = await guardar({ hostname: 'JRPBAUD05', tipo: 1, edificio: 1, floor_id: 1, sector: 5, sequential_number: 5 });
 
     expect(res.status).toBe(201);
     expect(reservarCamara).not.toHaveBeenCalled();
@@ -366,7 +379,7 @@ describe('Tipos deshabilitados (FID)', () => {
     const res = await request(app).get('/api/nomenclatures/catalogs/device-types');
 
     expect(res.status).toBe(200);
-    expect(res.body.map(t => t.code)).toEqual(['PC', 'CAM', 'TT']);
+    expect(res.body.map(t => t.code)).toEqual(['PC', 'NB', 'CAM', 'TT']);
   });
 
   test('/next lo rechaza', async () => {

@@ -258,6 +258,10 @@ router.post('/', auth, async (req, res) => {
 // (CAM no: lo numera HikCentral, ver proximoCam)
 const CORRELATIVO_GLOBAL = ['TT', 'LL', 'FID'];
 
+// Tipos cuyo hostname no incluye el código del tipo: comparten un único contador
+// por edificio + sector.
+const TIPOS_SIN_TIPO_EN_NOMBRE = ['PC', 'NB'];
+
 // ── GET /api/nomenclatures/next ─────────────────────────────
 // Próximo número secuencial disponible para tipo+edificio+sector
 // (o solo tipo, si el tipo usa correlativo global)
@@ -295,8 +299,16 @@ router.get('/next', auth, async (req, res) => {
                 WHERE device_type_id = $1
                 ORDER BY sequential_number ASC`;
       params = [tipo];
+    } else if (sector && TIPOS_SIN_TIPO_EN_NOMBRE.includes(tipoRow.rows[0].code)) {
+      // PC y NB no llevan el tipo en el hostname (JRP2AUD01), así que comparten
+      // contador por Edificio+Sector: si no, una PC y una NB darían el mismo nombre.
+      query = `SELECT n.sequential_number FROM nomenclatures n
+                JOIN device_types dt ON dt.id = n.device_type_id
+                WHERE dt.code = ANY($1) AND n.building_id = $2 AND n.sector_id = $3
+                ORDER BY n.sequential_number ASC`;
+      params = [TIPOS_SIN_TIPO_EN_NOMBRE, edificio, sector];
     } else if (sector) {
-      // Si viene sector, el contador es Edificio+Sector+Tipo (PC, NB, etc.)
+      // Otros tipos con sector: contador Edificio+Sector+Tipo
       query = `SELECT sequential_number FROM nomenclatures
                 WHERE device_type_id = $1 AND building_id = $2 AND sector_id = $3
                 ORDER BY sequential_number ASC`;
