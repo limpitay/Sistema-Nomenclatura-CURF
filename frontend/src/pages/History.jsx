@@ -68,7 +68,7 @@ export default function History() {
     setNextEstado('');
     setLoadingEv(true);
     try {
-      const res = await client.get(`/nomenclatures/${hn.generated_code}/events`);
+      const res = await client.get(`/nomenclatures/${hn.generated_code}/events`, { params: { id: hn.id } });
       setEvents(res.data);
     } catch {
       setEvents([]);

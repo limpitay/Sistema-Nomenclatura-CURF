@@ -296,7 +296,7 @@ router.get('/next', auth, async (req, res) => {
     let query, params;
     if (CORRELATIVO_GLOBAL.includes(tipoRow.rows[0].code)) {
       query = `SELECT sequential_number FROM nomenclatures
-                WHERE device_type_id = $1
+                WHERE device_type_id = $1 AND baja_at IS NULL
                 ORDER BY sequential_number ASC`;
       params = [tipo];
     } else if (sector && TIPOS_SIN_TIPO_EN_NOMBRE.includes(tipoRow.rows[0].code)) {
@@ -305,21 +305,24 @@ router.get('/next', auth, async (req, res) => {
       query = `SELECT n.sequential_number FROM nomenclatures n
                 JOIN device_types dt ON dt.id = n.device_type_id
                 WHERE dt.code = ANY($1) AND n.building_id = $2 AND n.sector_id = $3
+                  AND n.baja_at IS NULL
                 ORDER BY n.sequential_number ASC`;
       params = [TIPOS_SIN_TIPO_EN_NOMBRE, edificio, sector];
     } else if (sector) {
       // Otros tipos con sector: contador Edificio+Sector+Tipo
       query = `SELECT sequential_number FROM nomenclatures
                 WHERE device_type_id = $1 AND building_id = $2 AND sector_id = $3
+                  AND baja_at IS NULL
                 ORDER BY sequential_number ASC`;
       params = [tipo, edificio, sector];
     } else {
       query = `SELECT sequential_number FROM nomenclatures
-                WHERE device_type_id = $1 AND building_id = $2
+                WHERE device_type_id = $1 AND building_id = $2 AND baja_at IS NULL
                 ORDER BY sequential_number ASC`;
       params = [tipo, edificio];
     }
 
+    // Las nomenclaturas dadas de baja (baja_at) liberan su número: solo cuentan las activas.
     const result = await db.query(query, params);
 
     const usedNums = result.rows.map(r => r.sequential_number);
@@ -360,7 +363,8 @@ router.post('/lock', auth, async (req, res) => {
 
   const key = `lock:${hostname}`;
 
-  const inDb = await db.query('SELECT id FROM nomenclatures WHERE generated_code = $1', [hostname]);
+  // Una nomenclatura dada de baja libera su hostname: solo bloquean las activas.
+  const inDb = await db.query('SELECT id FROM nomenclatures WHERE generated_code = $1 AND baja_at IS NULL', [hostname]);
   if (inDb.rows.length > 0)
     return res.status(409).json({ error: 'Hostname ya existe en la base de datos' });
 
@@ -460,9 +464,15 @@ router.patch('/:id', auth, async (req, res) => {
       return res.status(400).json({ error: 'Estado no configurado en la base de datos' });
     const stateId = stateRow.rows[0].id;
 
+    // Baja: marca baja_at y libera el número. Cualquier otro estado la reactiva
+    // (si mientras tanto el código lo tomó otro equipo, el índice único lo rechaza).
     const result = await db.query(
-      `UPDATE nomenclatures SET state_id = $1, updated_at = CURRENT_TIMESTAMP WHERE id = $2 RETURNING *`,
-      [stateId, req.params.id]
+      `UPDATE nomenclatures
+          SET state_id = $1,
+              baja_at = CASE WHEN $3 THEN COALESCE(baja_at, CURRENT_TIMESTAMP) ELSE NULL END,
+              updated_at = CURRENT_TIMESTAMP
+        WHERE id = $2 RETURNING *`,
+      [stateId, req.params.id, stateName === 'decommissioned']
     );
     if (!result.rows.length)
       return res.status(404).json({ error: 'Nomenclature no encontrada' });
@@ -481,24 +491,31 @@ router.patch('/:id', auth, async (req, res) => {
 
     res.json(result.rows[0]);
   } catch (err) {
+    if (err.code === '23505')
+      return res.status(409).json({ error: 'No se puede reactivar: ese hostname ya lo usa otro equipo activo' });
     console.error(err);
     res.status(500).json({ error: 'Error al actualizar' });
   }
 });
 
 // ── GET /api/nomenclatures/:hostname/events ─────────────────
-// Historial de estados de una nomenclature (buscada por su código)
+// Historial de estados de una nomenclature. Como un hostname dado de baja puede
+// volver a usarse, el código ya no identifica un único registro: con ?id= se
+// pide el historial de ese registro puntual (sin id, el de todos los que usaron el código).
 router.get('/:hostname/events', auth, async (req, res) => {
   try {
+    const porId = req.query.id !== undefined && req.query.id !== '';
+    if (porId && !/^\d+$/.test(String(req.query.id)))
+      return res.status(400).json({ error: 'id inválido' });
     const result = await db.query(
       `SELECT h.id, h.changed_at as created_at, h.change_reason as accion,
               h.notes as detalle, u.nombre as tecnico_nombre
        FROM nomenclature_history h
        JOIN nomenclatures n     ON h.nomenclature_id = n.id
        LEFT JOIN users u        ON h.changed_by = u.id
-       WHERE n.generated_code = $1
+       WHERE n.generated_code = $1${porId ? ' AND n.id = $2' : ''}
        ORDER BY h.changed_at DESC`,
-      [req.params.hostname]
+      porId ? [req.params.hostname, req.query.id] : [req.params.hostname]
     );
     res.json(result.rows);
   } catch (err) {

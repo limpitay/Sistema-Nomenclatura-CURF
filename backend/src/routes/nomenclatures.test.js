@@ -71,6 +71,9 @@ db.query.mockImplementation(async (sql, params = []) => {
     return filas([{ id: 10, generated_code: params[0], state_id: 1 }]);
   }
   if (/INSERT INTO (nomenclature_history|audit_log)/.test(sql)) return filas([]);
+  if (/FROM nomenclature_history h/.test(sql)) return filas([]);
+  if (/FROM nomenclature_states WHERE state/.test(sql)) return filas([{ id: 5 }]);
+  if (/UPDATE nomenclatures/.test(sql)) return filas([{ id: Number(params[1]), state_id: params[0], baja_at: params[2] ? 'ahora' : null }]);
   if (/SELECT id FROM nomenclatures WHERE generated_code/.test(sql))
     return filas(hostnamesEnBase.includes(params[0]) ? [{ id: 99 }] : []);
   throw new Error(`Query no simulada en el test: ${sql}`);
@@ -401,5 +404,70 @@ describe('Tipos deshabilitados (FID)', () => {
 
     expect(res.status).toBe(400);
     expect(db.query).not.toHaveBeenCalledWith(expect.stringMatching(/INSERT INTO nomenclatures/), expect.anything());
+  });
+});
+
+
+// ═══════════════════════════════════════════════════════════
+describe('Baja libera el número', () => {
+  const sqlDe = (re) => db.query.mock.calls.map(([sql]) => sql).filter(sql => re.test(sql));
+
+  test('/next ignora las nomenclaturas dadas de baja (PC/NB, TT/LL y resto)', async () => {
+    await next({ tipo: 1, edificio: 1, sector: 5 }); // PC con sector
+    await next({ tipo: 4, edificio: 1 });            // TT global
+    const consultas = sqlDe(/sequential_number\s+FROM nomenclatures/);
+
+    expect(consultas.length).toBe(2);
+    consultas.forEach(sql => expect(sql).toMatch(/baja_at IS NULL/));
+  });
+
+  test('/lock solo se bloquea con nomenclaturas activas', async () => {
+    await lock({ hostname: 'JRPBAUD01', tipo: 1 });
+
+    const consulta = sqlDe(/SELECT id FROM nomenclatures WHERE generated_code/)[0];
+    expect(consulta).toMatch(/baja_at IS NULL/);
+  });
+
+  test('PATCH a baja marca baja_at', async () => {
+    const res = await request(app).patch('/api/nomenclatures/7').send({ estado: 'baja' });
+
+    expect(res.status).toBe(200);
+    const update = db.query.mock.calls.find(([sql]) => /UPDATE nomenclatures/.test(sql));
+    expect(update[1]).toEqual([5, '7', true]); // el último parámetro: es baja
+    expect(res.body.baja_at).toBe('ahora');
+  });
+
+  test('PATCH a otro estado reactiva (baja_at vuelve a NULL)', async () => {
+    const res = await request(app).patch('/api/nomenclatures/7').send({ estado: 'reasignado' });
+
+    expect(res.status).toBe(200);
+    expect(res.body.baja_at).toBeNull();
+  });
+
+  test('reactivar un código que ya tomó otro equipo activo responde 409', async () => {
+    const original = db.query.getMockImplementation();
+    db.query.mockImplementation(async (sql, params) => {
+      if (/UPDATE nomenclatures/.test(sql)) throw Object.assign(new Error('dup'), { code: '23505' });
+      return original(sql, params);
+    });
+    const res = await request(app).patch('/api/nomenclatures/7').send({ estado: 'generado' });
+    db.query.mockImplementation(original);
+
+    expect(res.status).toBe(409);
+    expect(res.body.error).toMatch(/otro equipo activo/);
+  });
+
+  test('eventos: con ?id= filtra el registro puntual', async () => {
+    const res = await request(app).get('/api/nomenclatures/JRPBAUD01/events').query({ id: '7' });
+
+    expect(res.status).toBe(200);
+    const q = db.query.mock.calls.find(([sql]) => /nomenclature_history h/.test(sql));
+    expect(q[0]).toMatch(/AND n\.id = \$2/);
+    expect(q[1]).toEqual(['JRPBAUD01', '7']);
+  });
+
+  test('eventos: id inválido se rechaza', async () => {
+    const res = await request(app).get('/api/nomenclatures/JRPBAUD01/events').query({ id: '7 OR 1=1' });
+    expect(res.status).toBe(400);
   });
 });

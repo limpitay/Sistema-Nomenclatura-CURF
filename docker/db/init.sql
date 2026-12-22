@@ -154,7 +154,7 @@ CREATE TABLE users (
 -- 7. NOMENCLATURES
 CREATE TABLE nomenclatures (
   id SERIAL PRIMARY KEY,
-  generated_code VARCHAR(50) NOT NULL UNIQUE,
+  generated_code VARCHAR(50) NOT NULL, -- único solo entre las activas (ver uq_nomenclatures_codigo_activo)
   building_id INTEGER NOT NULL REFERENCES buildings(id),
   device_type_id INTEGER NOT NULL REFERENCES device_types(id),
   sector_id INTEGER REFERENCES sectors(id), -- Nullable: TT, LL, CAM no usan Sector
@@ -165,10 +165,13 @@ CREATE TABLE nomenclatures (
   usuario_windows VARCHAR(100), -- Solo aplica a PC/NB (ver TIPOS_CON_USUARIO en frontend)
   numero_serie VARCHAR(100),
   notas TEXT,
+  baja_at TIMESTAMP NULL, -- NULL = activa; con fecha = dada de baja (libera código y número)
   created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
   updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 
+-- Un hostname puede repetirse en el tiempo, pero solo uno puede estar activo
+CREATE UNIQUE INDEX uq_nomenclatures_codigo_activo ON nomenclatures (generated_code) WHERE baja_at IS NULL;
 CREATE INDEX idx_nomenclatures_state ON nomenclatures(state_id);
 CREATE INDEX idx_nomenclatures_building ON nomenclatures(building_id);
 CREATE INDEX idx_nomenclatures_code ON nomenclatures(generated_code);
